@@ -46,8 +46,15 @@ requested from CloseYourIt, never arbitrary commands:
 | Action | Command |
 |---|---|
 | `apply_security_updates` | `unattended-upgrade --verbose` |
-| `apply_all_updates` | `apt-get -y upgrade` (non-interactive, keeps existing config files) |
+| `apply_all_updates` | `apt-get -y upgrade` (non-interactive, English locale, keeps existing config files) |
 | `reboot` | `systemctl reboot` |
+
+`apply_all_updates` does not refresh the package lists first. When the upgrade fails because a
+package could not be downloaded (exit code 100 with `Failed to fetch` or `Unable to fetch some
+archives`), the agent runs `apt-get update` once and retries the upgrade once. If the refresh fails,
+times out or leaves some index files not downloaded, the action stops without retrying. A failed
+`apply_all_updates` reports how the command ended and the last lines of apt's output, up to 2000
+characters.
 
 ## Development
 

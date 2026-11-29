@@ -29,11 +29,12 @@ func TestSecurityUpdatesUsesFixedCommand(t *testing.T) {
 
 // apply_all_updates is the only action that also touches non-security origins: the exact command
 // is part of the contract, a typo here would upgrade the machine differently from what is declared.
+// LC_ALL=C keeps apt's messages in English: the retry after a failed download reads them.
 func TestAllUpdatesUsesNonInteractiveAptUpgrade(t *testing.T) {
 	r := &fakeRunner{out: []byte("ok")}
 	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_all_updates"})
 
-	want := []string{"DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "-o", "Dpkg::Options::=--force-confold", "upgrade"}
+	want := []string{"LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "-o", "Dpkg::Options::=--force-confold", "upgrade"}
 	if result.Status != "succeeded" || r.name != "env" || !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("result=%+v command=%s %#v", result, r.name, r.args)
 	}

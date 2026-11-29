@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-11-29
+
+### Fixed
+
+- **L'aggiornamento completo non si ferma più su un elenco dei pacchetti vecchio.** Se un pacchetto non si scarica, l'agente rinfresca l'elenco e riprova una volta; se il rinfresco non riesce si ferma e lo dice. (CYAG-31)
+- **Un aggiornamento completo fallito spiega perché.** Il pannello mostra, oltre al codice, le ultime righe di errore del programma di aggiornamento. (CYAG-31)
+
 ## [0.12.0] - 2026-11-13
 
 ### Fixed
