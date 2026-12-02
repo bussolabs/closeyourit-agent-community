@@ -1,6 +1,8 @@
 # closeyourit-agent — systemd unit for hosts without Docker.
 # Prerequisites: binary from the GitHub release in /opt/closeyourit-agent/closeyourit-agent,
 # `apt install smartmontools`, env file /etc/closeyourit-agent.env with CYI_ENDPOINT/CYI_TOKEN (chmod 600).
+# Limits: copy closeyourit-agent.service.d/hardening.conf (next to this file) into
+# /etc/systemd/system/closeyourit-agent.service.d/; it lists the limits applied and those left out.
 [Unit]
 Description=CloseYourIt server monitoring agent
 Wants=network-online.target

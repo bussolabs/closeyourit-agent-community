@@ -14,7 +14,11 @@ Copy the agent token from **Monitor › Servers › Agent tokens** in your Close
 
 - **Docker**: `examples/docker-compose.yml` (image `ghcr.io/bussolabs/closeyourit-agent`).
 - **Without Docker**: the binary from the [latest release](../../releases/latest) plus
-  `examples/closeyourit-agent.service`.
+  `examples/closeyourit-agent.service` and its limits
+  `examples/closeyourit-agent.service.d/hardening.conf`, copied into
+  `/etc/systemd/system/closeyourit-agent.service.d/`. The file explains which limits are applied
+  and why the others are left out: the agent runs the package updates you ask for from the panel,
+  and every limit of the service applies to them too.
 
 ## Configuration
 

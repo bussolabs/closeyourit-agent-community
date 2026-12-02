@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-02
+
+### Security
+
+- **Il servizio gira con i primi limiti di sistema.** Un nuovo file accanto al servizio impedisce all'agente di cambiare il modo di eseguire e di prendersi la precedenza assoluta sul processore. Gli altri limiti restano fuori perché varrebbero anche per gli aggiornamenti lanciati dal pannello: il file li elenca, ciascuno con il motivo. (CYAG-29)
+- **I server già installati ricevono i limiti dal rilascio della flotta.** Prima i due server di prova, poi gli altri; su ogni server i limiti vengono tolti da soli se l'agente non riparte o se nel suo registro compaiono nuovi errori di permesso. (CYAG-29)
+
 ## [0.12.1] - 2026-11-29
 
 ### Fixed
