@@ -17,12 +17,7 @@ type ApiInfo struct {
 		Status string
 		// FailingStreak int
 	}
-	Ports []struct {
-		// PrivatePort uint16
-		PublicPort uint16
-		IP         string
-		// Type        string
-	}
+	Ports  []ApiPort
 	Labels map[string]string
 	// ImageID string
 	// Command string
@@ -35,6 +30,14 @@ type ApiInfo struct {
 	// }
 	// NetworkSettings *SummaryNetworkSettings
 	// Mounts          []MountPoint
+}
+
+// ApiPort is a port of a container from /containers/json. Type is "tcp", "udp" or "sctp".
+type ApiPort struct {
+	// PrivatePort uint16
+	PublicPort uint16
+	IP         string
+	Type       string
 }
 
 // Docker container resources from /containers/{id}/stats
@@ -167,6 +170,16 @@ type Stats struct {
 	CpuContainer uint64       `json:"-"`
 	PrevNet      prevNetStats `json:"-"`
 	PrevReadTime time.Time    `json:"-"`
+	// PublishedPorts are the TCP host ports the container publishes, kept structured (Ports is a
+	// display string) so the listening-ports collector can attribute them to the container.
+	PublishedPorts []PublishedPort `json:"-" cbor:"-"`
+}
+
+// PublishedPort is a host address and port a container publishes. IP is the address Docker
+// reports, wildcard included (0.0.0.0 or ::), so the address family is never lost.
+type PublishedPort struct {
+	IP   string
+	Port uint16
 }
 
 // Labels declaring the container under the control of an idle-sleep manager.

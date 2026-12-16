@@ -2,6 +2,10 @@ package main
 
 import (
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -287,5 +291,50 @@ func TestReenrollmentKeepsBearerWhenDeletionFails(t *testing.T) {
 	}
 	if push.token != "cyi_h_dead" {
 		t.Errorf("bearer changed despite the failed deletion: %q", push.token)
+	}
+}
+
+// CYAG-30: a declared data folder the agent cannot use stops the process with a message naming it,
+// instead of a silent fallback to a folder that disappears with the container. The test runs the
+// real main() in a child process (the same test binary), because the stop is an os.Exit. Both ways
+// in are covered: the health check, and the agent start, which loads the configuration and builds
+// the agent before it opens the data folder.
+func TestDeclaredDataDirNotUsableStopsTheAgentWithTheReason(t *testing.T) {
+	if os.Getenv("CYAG30_RUN_MAIN") == "1" {
+		os.Args = append([]string{"closeyourit-agent"}, strings.Fields(os.Getenv("CYAG30_MAIN_ARGS"))...)
+		main()
+		return
+	}
+
+	blocker := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	declared := filepath.Join(blocker, "data") // cannot be created, not even by root
+
+	for name, args := range map[string]string{"health check": "health", "agent start": ""} {
+		t.Run(name, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestDeclaredDataDirNotUsableStopsTheAgentWithTheReason$")
+			cmd.Env = append(os.Environ(), "CYAG30_RUN_MAIN=1", "CYAG30_MAIN_ARGS="+args,
+				"CYI_AGENT_DATA_DIR="+declared, "HOME="+t.TempDir(),
+				// A valid configuration, so the start reaches the data folder; no container engine
+				// and an endpoint that does not resolve, so nothing leaves the test.
+				"CYI_ENDPOINT=https://closeyourit.invalid", "CYI_TOKEN=test-token", "CYI_TOKEN_FILE=",
+				"CYI_AGENT_DOCKER_HOST=")
+			out, err := cmd.CombinedOutput()
+
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+				t.Fatalf("expected exit code 1, got %v\n%s", err, out)
+			}
+			for _, expected := range []string{declared, "does not fall back"} {
+				if !strings.Contains(string(out), expected) {
+					t.Errorf("the message does not say %q:\n%s", expected, out)
+				}
+			}
+			if strings.Contains(string(out), "closeyourit-agent started") {
+				t.Errorf("the agent started without its data folder:\n%s", out)
+			}
+		})
 	}
 }

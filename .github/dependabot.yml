@@ -1,0 +1,18 @@
+# CYAG-30: the base images of the Dockerfile and the socket proxy of the compose example are pinned
+# by digest. Dependabot opens a pull request with the new digest when the tag they follow moves, so
+# pinning does not turn into staying on an old image.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(docker)"
+  - package-ecosystem: docker-compose
+    directories:
+      - /examples
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(docker)"

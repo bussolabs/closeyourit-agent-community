@@ -196,4 +196,21 @@ type CombinedData struct {
 	Containers      []*container.Stats `json:"container" cbor:"2,keyasint"`
 	SystemdServices []*systemd.Service `json:"systemd,omitempty" cbor:"3,keyasint,omitempty"`
 	Details         *Details           `json:"-" cbor:"4,keyasint,omitempty"`
+	// ListeningPorts is the full list of TCP ports accepting connections. nil (collection disabled
+	// or not Linux) omits the key; an empty list is sent as [] so the server can tell "no port left"
+	// from "not collected". Both tags use omitzero: omitempty would drop the empty list as well.
+	ListeningPorts []ListeningPort `json:"ports,omitzero" cbor:"5,keyasint,omitzero"`
+}
+
+// ListeningPort is a TCP socket in LISTEN state. Process is only the short program name (comm),
+// never the command line, which can carry passwords; it is empty when the owner is not visible
+// (agent without root, process in another PID namespace). Published marks a port a container
+// declares as published while nobody on the host is seen listening on it (e.g. Docker with the
+// userland proxy disabled).
+type ListeningPort struct {
+	Address   string `json:"a" cbor:"0,keyasint"`
+	Port      uint16 `json:"p" cbor:"1,keyasint"`
+	Process   string `json:"n,omitempty" cbor:"2,keyasint,omitempty"`
+	Container string `json:"c,omitempty" cbor:"3,keyasint,omitempty"`
+	Published bool   `json:"pub,omitempty" cbor:"4,keyasint,omitempty"`
 }

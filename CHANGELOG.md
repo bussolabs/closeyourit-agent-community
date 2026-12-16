@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-16
+
+### Added
+
+- **L'agente manda al pannello le porte aperte del server.** Su Linux ogni invio elenca le porte in ascolto, con indirizzo, programma e container. La riga di comando non viene mai mandata. Si spegne con `SKIP_PORTS=true`. (CYAG-25)
+
+## [0.14.0] - 2026-12-02
+
+### Security
+
+- **Ogni rilascio è firmato, anche quello della copia pubblica.** L'elenco delle impronte dei programmi porta una firma legata al flusso di rilascio del progetto, senza chiavi da custodire; il README spiega come verificarla. (CYAG-30)
+- **Un programma alterato non arriva sui server.** Tutti gli aggiornamenti controllano prima la firma e poi l'impronta del pacchetto scaricato; se una delle due non torna si fermano scrivendo il motivo e nessun server viene toccato. I rilasci precedenti, non firmati, vengono rifiutati. (CYAG-30)
+- **L'aggiornamento dei tre server fuori rete accetta solo server con chiavi già note** e sul posto confronta l'impronta del programma copiato, non solo la versione. (CYAG-30)
+- **Il container parte da componenti fissati e gira senza permessi da amministratore.** All'avvio passa all'utente dell'agente la cartella dei dati già salvati, così un aggiornamento automatico conserva lo stesso server nel pannello. (CYAG-30)
+- **Gli esempi a container leggono Docker attraverso un intermediario in sola lettura**, che lascia passare solo le letture del monitoraggio. Le installazioni col vecchio esempio continuano a vedere i container. (CYAG-30)
+
+### Fixed
+
+- **Se la cartella dei dati dichiarata non è scrivibile l'agente si ferma con un messaggio chiaro**, invece di scrivere in una cartella che sparisce al riavvio del container. (CYAG-30)
+
 ## [0.13.0] - 2026-12-02
 
 ### Security

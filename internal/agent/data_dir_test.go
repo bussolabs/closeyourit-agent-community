@@ -46,6 +46,60 @@ func TestGetDataDir(t *testing.T) {
 		assert.Equal(t, tempDir, result)
 	})
 
+	// CYAG-30: a declared directory that cannot be used stops the agent with a message naming it,
+	// instead of falling back to a folder that disappears with the container. HOME points to a
+	// writable folder, so a fallback would have succeeded: the error proves there was none.
+	t.Run("declared data dir that cannot be created stops without falling back", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		blocker := filepath.Join(t.TempDir(), "a-file")
+		require.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600))
+		declared := filepath.Join(blocker, "data") // a folder under a regular file: not even root can create it
+		t.Setenv("CYI_AGENT_DATA_DIR", declared)
+
+		result, err := GetDataDir()
+		require.Error(t, err)
+		assert.Empty(t, result)
+		assert.Contains(t, err.Error(), declared)
+		assert.Contains(t, err.Error(), "does not fall back")
+		_, statErr := os.Stat(filepath.Join(home, ".config", "closeyourit-agent"))
+		assert.True(t, os.IsNotExist(statErr), "the agent fell back to the home folder")
+	})
+
+	t.Run("declared data dir that is not writable stops without falling back", func(t *testing.T) {
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("permission bits are Unix-only")
+		}
+		if os.Geteuid() == 0 {
+			t.Skip("root writes through 0555: the case above covers the stop as root")
+		}
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		declared := filepath.Join(t.TempDir(), "read-only")
+		require.NoError(t, os.Mkdir(declared, 0o555))
+		t.Cleanup(func() { _ = os.Chmod(declared, 0o755) })
+		t.Setenv("CYI_AGENT_DATA_DIR", declared)
+
+		_, err := GetDataDir()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "declared data directory "+declared)
+		assert.Contains(t, err.Error(), "permission denied")
+		_, statErr := os.Stat(filepath.Join(home, ".config", "closeyourit-agent"))
+		assert.True(t, os.IsNotExist(statErr), "the agent fell back to the home folder")
+	})
+
+	t.Run("declared data dir that does not exist yet is created", func(t *testing.T) {
+		declared := filepath.Join(t.TempDir(), "new", "data")
+		t.Setenv("CYI_AGENT_DATA_DIR", declared)
+
+		result, err := GetDataDir()
+		require.NoError(t, err)
+		assert.Equal(t, declared, result)
+		stat, err := os.Stat(declared)
+		require.NoError(t, err)
+		assert.True(t, stat.IsDir())
+	})
+
 	// Test with invalid explicit dataDir
 	t.Run("invalid explicit data dir", func(t *testing.T) {
 		invalidPath := "/invalid/path/that/cannot/be/created"

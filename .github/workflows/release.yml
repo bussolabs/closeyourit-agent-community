@@ -50,6 +50,12 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # `id-token: write` lets cosign ask Sigstore for the certificate that signs checksums.txt: the
+    # signature is bound to this workflow and this tag, not to a key someone keeps (CYAG-30).
+    # publish/transform.sh keeps it in the public copy, which signs its own releases the same way.
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

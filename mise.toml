@@ -1,2 +1,5 @@
 [tools]
-go = "1.26.11"
+go = "1.26.12"
+# Signs the release checksum list (goreleaser, CYAG-30) and verifies it before every rollout
+# (script/verify-release.sh).
+cosign = "3.1.6"

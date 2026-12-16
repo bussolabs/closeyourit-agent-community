@@ -424,6 +424,30 @@ func convertContainerPortsToString(ctr *container.ApiInfo) string {
 	return builder.String()
 }
 
+// publishedTCPPorts returns the TCP ports the container publishes on the host, deduplicated, with
+// the address family kept (0.0.0.0 and :: stay distinct; no address means 0.0.0.0). It
+// must run before convertContainerPortsToString, which clears ctr.Ports. UDP ports are left out:
+// nothing accepts connections on them.
+func publishedTCPPorts(ctr *container.ApiInfo) []container.PublishedPort {
+	var published []container.PublishedPort
+	seen := make(map[container.PublishedPort]struct{})
+	for _, p := range ctr.Ports {
+		if p.PublicPort == 0 || (p.Type != "" && p.Type != "tcp") {
+			continue
+		}
+		port := container.PublishedPort{IP: p.IP, Port: p.PublicPort}
+		if port.IP == "" {
+			port.IP = anyAddress
+		}
+		if _, dup := seen[port]; dup {
+			continue
+		}
+		seen[port] = struct{}{}
+		published = append(published, port)
+	}
+	return published
+}
+
 func parseDockerStatus(status string) (string, container.DockerHealth) {
 	trimmed := strings.TrimSpace(status)
 	if trimmed == "" {
@@ -646,6 +670,7 @@ func (dm *dockerManager) updateContainerRuntimeStats(stats *container.Stats, ctr
 	stats.StartedAt = runtimeState.StartedAt
 	stats.OOMKilled = runtimeState.OOMKilled
 	stats.Ports = ""
+	stats.PublishedPorts = publishedTCPPorts(ctr)
 	if len(ctr.Ports) > 0 {
 		stats.Ports = convertContainerPortsToString(ctr)
 	}

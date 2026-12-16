@@ -13,14 +13,18 @@ import (
 // GetDataDir returns the path to the data directory for the agent and an error
 // if the directory is not valid. Attempts to find the optimal data directory if
 // no data directories are provided.
+//
+// A directory declared with DATA_DIR (CYI_AGENT_DATA_DIR in the container image) is the only
+// candidate: if it cannot be used the agent stops with that error instead of falling back to the
+// next folder. In a container the next one lives in the container's own layer and disappears with
+// it, taking the host credential along: the server would get a new host after every update (CYAG-30).
 func GetDataDir(dataDirs ...string) (string, error) {
 	if len(dataDirs) > 0 {
 		return testDataDirs(dataDirs)
 	}
 
-	dataDir, _ := utils.GetEnv("DATA_DIR")
-	if dataDir != "" {
-		dataDirs = append(dataDirs, dataDir)
+	if dataDir, _ := utils.GetEnv("DATA_DIR"); dataDir != "" {
+		return declaredDataDir(dataDir)
 	}
 
 	if runtime.GOOS == "windows" {
@@ -35,6 +39,21 @@ func GetDataDir(dataDirs ...string) (string, error) {
 		}
 	}
 	return testDataDirs(dataDirs)
+}
+
+// declaredDataDir validates the directory declared with DATA_DIR, creating it if missing. It never
+// falls back: the error names the directory and says what to fix.
+func declaredDataDir(path string) (string, error) {
+	valid, err := isValidDataDir(path, true)
+	if valid {
+		return path, nil
+	}
+	if err == nil {
+		err = errors.New("not writable")
+	}
+	return "", fmt.Errorf("declared data directory %s (DATA_DIR) is not usable: %w; "+
+		"make it writable by the user running the agent (uid %d), the agent does not fall back to another folder",
+		path, err, os.Getuid())
 }
 
 func testDataDirs(paths []string) (string, error) {

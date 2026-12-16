@@ -48,6 +48,7 @@ type Agent struct {
 	systemdManager            *systemdManager                                       // Manages systemd services
 	journalManager            *journalManager                                       // Collects native journald logs
 	processManager            *processManager                                       // Collects top-N processes by cpu/memory
+	portManager               *portManager                                          // Collects listening TCP ports (Linux only)
 }
 
 // NewAgent creates a new agent with the given data directory for persisting data.
@@ -140,6 +141,11 @@ func NewAgent(dataDir ...string) (agent *Agent, err error) {
 	// initialize process manager (top-N by cpu/memory; SKIP_PROCESSES to disable)
 	if skip, _ := utils.GetEnv("SKIP_PROCESSES"); skip != "true" {
 		agent.processManager = newProcessManager()
+	}
+
+	// initialize listening ports manager (nil on non-linux; SKIP_PORTS to disable)
+	if portsEnabled() {
+		agent.portManager = newPortManager()
 	}
 
 	// initialize GPU manager
@@ -249,6 +255,10 @@ func (a *Agent) gatherStats(options common.DataRequestOptions) *system.CombinedD
 
 	if a.processManager != nil {
 		data.Stats.TopProcesses = a.processManager.getStats()
+	}
+
+	if a.portManager != nil {
+		data.ListeningPorts = a.portManager.getStats(data.Containers)
 	}
 
 	data.Stats.ExtraFs = make(map[string]*system.FsStats)

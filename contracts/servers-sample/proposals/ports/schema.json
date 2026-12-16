@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://closeyour.it/contracts/servers-sample/proposals/ports/schema.json",
+  "title": "Proposta per servers-sample v1: blocco data.ports (porte TCP in ascolto, CYAG-25)",
+  "$ref": "#/$defs/ports",
+  "$defs": {
+    "ports": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/listening_port" },
+      "maxItems": 200
+    },
+
+    "listening_port": {
+      "type": "object",
+      "required": ["a", "p"],
+      "properties": {
+        "a": {
+          "type": "string",
+          "anyOf": [{ "format": "ipv4" }, { "format": "ipv6" }]
+        },
+        "p": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "n": { "type": "string", "minLength": 1, "maxLength": 15 },
+        "c": { "type": "string", "minLength": 1 },
+        "pub": { "type": "boolean" }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["cmd"] },
+          { "required": ["cmdline"] },
+          { "required": ["args"] }
+        ]
+      },
+      "additionalProperties": true
+    }
+  }
+}

@@ -12,13 +12,44 @@ Collection is derived from the [Beszel](https://github.com/henrygd/beszel) agent
 
 Copy the agent token from **Monitor › Servers › Agent tokens** in your CloseYourIt, then pick one:
 
-- **Docker**: `examples/docker-compose.yml` (image `ghcr.io/bussolabs/closeyourit-agent`).
+- **Docker**: `examples/docker-compose.yml` (image `ghcr.io/bussolabs/closeyourit-agent`). The
+  agent runs as the unprivileged user `closeyourit` (uid/gid `10001`): on start the entrypoint hands
+  it the data volume (volumes written by older images belong to root) and, when one is mounted, the
+  Docker socket, then drops root. A socket owned by group `0` is never granted (the agent would get
+  every file the root group can read): the agent starts without containers and its log says so. The
+  example does not give the agent the socket: it reaches Docker
+  through `tecnativa/docker-socket-proxy`, pinned by digest and published on `127.0.0.1:2375` only,
+  which lets through the reads the monitoring needs (`CONTAINERS=1`, `INFO=1`) and refuses every
+  write (`POST=0`). Without root, `smartctl` cannot read the disks inside the container: use the
+  systemd install for SMART, or add the devices and `cap_add: [SYS_RAWIO]` to the service yourself.
+  The data folder is declared (`CYI_AGENT_DATA_DIR`): if it is not writable the agent stops with a
+  clear error instead of writing to a folder that disappears with the container.
 - **Without Docker**: the binary from the [latest release](../../releases/latest) plus
   `examples/closeyourit-agent.service` and its limits
   `examples/closeyourit-agent.service.d/hardening.conf`, copied into
   `/etc/systemd/system/closeyourit-agent.service.d/`. The file explains which limits are applied
   and why the others are left out: the agent runs the package updates you ask for from the panel,
   and every limit of the service applies to them too.
+
+## Verify a release
+
+Every release signs `checksums.txt` with cosign keyless signing (Sigstore): the signature is bound
+to the `release.yml` workflow of this repository and to the release tag, and no key is kept anywhere.
+The bundle `checksums.txt.sigstore.json` is published next to it. To verify version `X.Y.Z`
+(cosign 2.4 or later):
+
+```bash
+gh release download vX.Y.Z --repo bussolabs/closeyourit-agent-community \
+  --pattern 'closeyourit-agent_linux_amd64.tar.gz' --pattern 'checksums.txt*'
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-identity https://github.com/bussolabs/closeyourit-agent-community/.github/workflows/release.yml@refs/tags/vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+sha256sum --check --ignore-missing checksums.txt   # macOS: shasum -a 256 -c --ignore-missing checksums.txt
+```
+
+`script/verify-release.sh <dir> <archive> X.Y.Z bussolabs/closeyourit-agent-community` runs the same
+two checks and stops with the reason when either fails.
 
 ## Configuration
 

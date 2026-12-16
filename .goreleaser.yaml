@@ -16,6 +16,24 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# The checksum list is signed, and with it every archive it lists (CYAG-30). Keyless: cosign takes a
+# short-lived certificate from Sigstore for the identity of the workflow running the release, so
+# there is no key to keep or rotate. Whoever verifies pins that identity —
+# https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/tags/v<version> — and the
+# issuer https://token.actions.githubusercontent.com: a checksum list signed by anyone else, or by
+# another workflow of the same repository, does not pass. `script/verify-release.sh` does exactly
+# that, and every rollout goes through it.
+#
+# The bundle holds signature, certificate and transparency-log proof in one file, published next to
+# checksums.txt as checksums.txt.sigstore.json. The job needs `id-token: write` (release.yml).
+signs:
+  - id: checksum-keyless
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
+    output: true
+
 changelog:
   use: github-native
 

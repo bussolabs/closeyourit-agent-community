@@ -48,11 +48,12 @@ type step struct {
 }
 
 type job struct {
-	RunsOn          any    `yaml:"runs-on"`
-	Needs           any    `yaml:"needs"`
-	If              any    `yaml:"if"`
-	ContinueOnError any    `yaml:"continue-on-error"`
-	Steps           []step `yaml:"steps"`
+	RunsOn          any               `yaml:"runs-on"`
+	Needs           any               `yaml:"needs"`
+	If              any               `yaml:"if"`
+	ContinueOnError any               `yaml:"continue-on-error"`
+	Permissions     map[string]string `yaml:"permissions"`
+	Steps           []step            `yaml:"steps"`
 }
 
 type workflow struct {

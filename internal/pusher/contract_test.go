@@ -91,10 +91,15 @@ func readManifest(t *testing.T) contractManifest {
 // sides must ask the same thing of the same examples.
 func validatorFor(t *testing.T, definition string) *jsonschema.Schema {
 	t.Helper()
-	doc := jsonDocument(t, bundlePath("schema.json"))
+	return schemaValidator(t, bundlePath("schema.json"), definition)
+}
+
+func schemaValidator(t *testing.T, path, definition string) *jsonschema.Schema {
+	t.Helper()
+	doc := jsonDocument(t, path)
 	object, ok := doc.(map[string]any)
 	if !ok {
-		t.Fatal("schema.json is not a JSON object")
+		t.Fatalf("%s is not a JSON object", path)
 	}
 	id, ok := object["$id"].(string)
 	if !ok || id == "" {
@@ -286,6 +291,8 @@ func TestAgentSampleHonorsTheContract(t *testing.T) {
 		"complete":          sharedGoldenPayload(),
 		"minimal":           minimalConformingPayload(),
 		"nothing to update": payloadWithoutPendingUpdates(),
+		"listening ports":   payloadWithListeningPorts(),
+		"no port listening": payloadWithNoPortListening(),
 	}
 	for name, payload := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -492,4 +499,146 @@ func payloadWithoutPendingUpdates() *Payload {
 	payload.Host.UpdatesAvailable = 0
 	payload.Host.SecurityUpdatesAvailable = 0
 	return payload
+}
+
+// CYAG-25: the complete sample plus the listening ports block — a host program, a container port
+// seen through docker-proxy, a published port nobody listens on and a port whose owner is not
+// visible. The block is optional: a server that does not know it must keep accepting the sample.
+func payloadWithListeningPorts() *Payload {
+	payload := sharedGoldenPayload()
+	payload.Data.ListeningPorts = []system.ListeningPort{
+		{Address: "0.0.0.0", Port: 443, Process: "nginx"},
+		{Address: "::", Port: 443, Process: "nginx"},
+		{Address: "0.0.0.0", Port: 5432, Process: "docker-proxy", Container: "db"},
+		{Address: "127.0.0.1", Port: 6379, Container: "cache", Published: true},
+		{Address: "127.0.0.1", Port: 9000},
+	}
+	return payload
+}
+
+// Collected with nothing listening: the block travels as [] so the server can see every port gone.
+func payloadWithNoPortListening() *Payload {
+	payload := minimalConformingPayload()
+	payload.Data.ListeningPorts = []system.ListeningPort{}
+	return payload
+}
+
+// CYAG-25 — the canonical v1 accepts extra keys, so it says nothing about `data.ports`: a port as a
+// string or a command line key would pass it. Until closeyourit-docs describes the block, its
+// description lives in contracts/servers-sample/proposals/ports, and the tests below hold the agent
+// to it with the same rigor as the canonical copy.
+const portsProposalDir = "../../contracts/servers-sample/proposals/ports"
+
+func portsValidator(t *testing.T) *jsonschema.Schema {
+	t.Helper()
+	return schemaValidator(t, filepath.Join(portsProposalDir, "schema.json"), "ports")
+}
+
+// The `data.ports` of a produced sample, as the server would read it.
+func producedPorts(t *testing.T, payload *Payload) (any, bool) {
+	t.Helper()
+	produced, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	sample, ok := documentFromBytes(t, produced).(map[string]any)
+	if !ok {
+		t.Fatal("the produced sample is not a JSON object")
+	}
+	ports, present := sample["data"].(map[string]any)["ports"]
+	return ports, present
+}
+
+func TestPortsProposalExamplesSitOnTheSideTheyDeclare(t *testing.T) {
+	validator := portsValidator(t)
+	for side, valid := range map[string]bool{"valid": true, "invalid": false} {
+		entries, err := os.ReadDir(filepath.Join(portsProposalDir, "fixtures", side))
+		if err != nil {
+			t.Fatalf("reading fixtures/%s: %v", side, err)
+		}
+		if len(entries) == 0 {
+			t.Fatalf("fixtures/%s is empty", side)
+		}
+		for _, entry := range entries {
+			t.Run(side+"/"+entry.Name(), func(t *testing.T) {
+				err := validator.Validate(jsonDocument(t, filepath.Join(portsProposalDir, "fixtures", side, entry.Name())))
+				switch {
+				case valid && err != nil:
+					t.Errorf("example declared valid but rejected: %v", err)
+				case !valid && err == nil:
+					t.Error("example declared invalid but accepted by the schema")
+				}
+			})
+		}
+	}
+}
+
+// The ports block the Go structs produce honors the proposal; a sample without the block (not
+// collected) carries no `ports` key at all.
+func TestAgentPortsHonorTheProposal(t *testing.T) {
+	validator := portsValidator(t)
+
+	for name, payload := range map[string]*Payload{
+		"listening ports":   payloadWithListeningPorts(),
+		"no port listening": payloadWithNoPortListening(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			ports, present := producedPorts(t, payload)
+			if !present {
+				t.Fatal("collected ports are missing from the sample")
+			}
+			if err := validator.Validate(ports); err != nil {
+				t.Fatalf("the produced ports do not honor the proposal: %v", err)
+			}
+		})
+	}
+
+	if _, present := producedPorts(t, minimalConformingPayload()); present {
+		t.Error("ports not collected, yet the sample carries the key")
+	}
+}
+
+// Each case breaks ONE rule of the ports block: if the proposal stopped guarding it, this test
+// turns red while the one above stays green.
+func TestNonConformingPortsAreRejectedByTheTests(t *testing.T) {
+	validator := portsValidator(t)
+
+	breakages := map[string]func(port map[string]any){
+		"port as a string":     func(port map[string]any) { port["p"] = "443" },
+		"port out of range":    func(port map[string]any) { port["p"] = json.Number("70000") },
+		"missing address":      func(port map[string]any) { delete(port, "a") },
+		"address is not an IP": func(port map[string]any) { port["a"] = "localhost" },
+		"command line key":     func(port map[string]any) { port["cmdline"] = "nginx -g daemon off;" },
+		"command line as name": func(port map[string]any) { port["n"] = "postgres -c password=s3cret" },
+		"published not a flag": func(port map[string]any) { port["pub"] = "yes" },
+	}
+
+	for name, breakIt := range breakages {
+		t.Run(name, func(t *testing.T) {
+			ports, _ := producedPorts(t, payloadWithListeningPorts())
+			list, ok := ports.([]any)
+			if !ok || len(list) == 0 {
+				t.Fatal("the produced sample carries no port to break")
+			}
+			breakIt(list[0].(map[string]any))
+			if err := validator.Validate(list); err == nil {
+				t.Error("non-conforming ports accepted by the tests")
+			}
+		})
+	}
+}
+
+// The proposal is a bridge, not a second contract: once closeyourit-docs describes `ports` and the
+// copy is re-pinned, the proposal must go and the checks must run on the canonical copy.
+func TestPortsProposalIsNotYetCanonical(t *testing.T) {
+	doc, ok := jsonDocument(t, bundlePath("schema.json")).(map[string]any)
+	if !ok {
+		t.Fatal("schema.json is not a JSON object")
+	}
+	defs, _ := doc["$defs"].(map[string]any)
+	combined, _ := defs["combined_data"].(map[string]any)
+	properties, _ := combined["properties"].(map[string]any)
+	if _, described := properties["ports"]; described {
+		t.Errorf("the canonical servers-sample/%s now describes data.ports: delete %s and validate the ports against the canonical copy", contractVersion, portsProposalDir)
+	}
 }

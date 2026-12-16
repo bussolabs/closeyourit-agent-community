@@ -1,16 +1,38 @@
 # closeyourit-agent on a Docker host. Copy the token from the "Servers" page of your CloseYourIt.
+#
+# The agent does not mount the Docker socket: a `:ro` mount protects the socket file, not the API
+# behind it. The proxy lets through only the reads the monitoring uses (GET on /containers, /info,
+# /version, /_ping) and answers 403 to everything else, writes included (POST=0).
 services:
+  docker-socket-proxy:
+    # Pinned by digest; `3.4` is the tag the digest was taken from.
+    image: tecnativa/docker-socket-proxy:3.4@sha256:027f9fa5ee70be5836eeaa10ce889d7a83f34a8db16a7f412818b92997e0beab
+    container_name: closeyourit-docker-socket-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      INFO: 1
+      POST: 0
+      EVENTS: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # Loopback only: the agent shares the host network, nothing outside the host reaches the proxy.
+    ports:
+      - "127.0.0.1:2375:2375"
+
   closeyourit-agent:
     image: ghcr.io/bussolabs/closeyourit-agent:latest
     container_name: closeyourit-agent
     restart: unless-stopped
     network_mode: host
+    depends_on:
+      - docker-socket-proxy
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - closeyourit_agent_data:/var/lib/closeyourit-agent
     environment:
       CYI_ENDPOINT: https://closeyourit.example.com
       CYI_TOKEN: ${CYI_SERVERS_TOKEN}
+      CYI_AGENT_DOCKER_HOST: tcp://127.0.0.1:2375
 
 volumes:
   closeyourit_agent_data:
