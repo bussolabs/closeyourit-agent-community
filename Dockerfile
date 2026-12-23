@@ -2,7 +2,7 @@
 # Base images are pinned by digest, not only by name: a name can be moved to other content, a digest
 # cannot (CYAG-30). The tag next to it says which version it is; Dependabot (.github/dependabot.yml)
 # proposes the new digest when the tag moves. internal/ci refuses a FROM without a digest.
-FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
+FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
