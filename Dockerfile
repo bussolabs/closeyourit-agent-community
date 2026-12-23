@@ -12,7 +12,7 @@ RUN CGO_ENABLED=0 go build \
       -ldflags "-s -w -X github.com/bussolabs/closeyourit-agent/internal/version.Version=${VERSION}" \
       -o /closeyourit-agent ./cmd/closeyourit-agent
 
-FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # Links the ghcr.io package to the public repository, which makes its page and visibility follow it (CYRA-914 P23).
 LABEL org.opencontainers.image.source="https://github.com/bussolabs/closeyourit-agent-community" \
       org.opencontainers.image.description="CloseYourIt server monitoring agent" \
