@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-29
+
+### Fixed
+
+- **Gli aggiornamenti di sicurezza aspettano se il server sta già installando altro.** L'agente riprova per circa dieci minuti invece di fallire subito. Se non si libera, il pannello dice che l'installatore era occupato. (CYAG-33)
+
 ## [0.15.0] - 2026-12-16
 
 ### Added

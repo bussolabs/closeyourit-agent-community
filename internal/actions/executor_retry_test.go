@@ -229,3 +229,50 @@ func TestSecurityUpdatesFailureIsUnchanged(t *testing.T) {
 		t.Fatalf("result=%+v calls=%+v", result, r.calls)
 	}
 }
+
+const lockTaken = "2026-12-29 00:25:59,290 ERROR Lock file is already taken, exiting\n"
+
+func withoutLockWait(t *testing.T) {
+	t.Helper()
+	previous := lockRetryWait
+	lockRetryWait = 0
+	t.Cleanup(func() { lockRetryWait = previous })
+}
+
+// Ubuntu's own apt timers can hold the lock for a few seconds in the night window (CYAG-33).
+func TestSecurityUpdatesRetryWhileAptIsBusy(t *testing.T) {
+	withoutLockWait(t)
+	r := &scriptedRunner{replies: []reply{
+		{out: lockTaken, err: exitError(1)},
+		{out: "Lock could not be acquired (another package manager running?)\n", err: exitError(1)},
+		{out: "All upgrades installed"},
+	}}
+	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
+
+	if result.Status != "succeeded" || result.Output != "All upgrades installed" || len(r.calls) != 3 {
+		t.Fatalf("result=%+v calls=%d", result, len(r.calls))
+	}
+}
+
+func TestSecurityUpdatesSayAptWasBusyWhenItNeverFrees(t *testing.T) {
+	withoutLockWait(t)
+	r := &scriptedRunner{}
+	for range lockRetries + 1 {
+		r.replies = append(r.replies, reply{out: lockTaken, err: exitError(1)})
+	}
+	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
+
+	if result.Status != "failed" || result.ExitCode != 1 || !strings.Contains(result.Error, "apt is in use by another program") || len(r.calls) != lockRetries+1 {
+		t.Fatalf("result=%+v calls=%d", result, len(r.calls))
+	}
+}
+
+func TestSecurityUpdatesDoNotRetryOtherFailures(t *testing.T) {
+	withoutLockWait(t)
+	r := &scriptedRunner{replies: []reply{{out: "dpkg was interrupted", err: exitError(1)}}}
+	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
+
+	if result.Status != "failed" || result.Error != "exit status 1" || len(r.calls) != 1 {
+		t.Fatalf("result=%+v calls=%d", result, len(r.calls))
+	}
+}

@@ -34,6 +34,16 @@ var fetchFailures = []string{"Failed to fetch", "Unable to fetch some archives"}
 // exit code alone does not say whether the package lists were really refreshed.
 var refreshFailures = []string{"Failed to fetch", "Some index files failed to download"}
 
+// lockFailures are the messages unattended-upgrade prints when another program holds the apt lock,
+// usually Ubuntu's own apt timers, which hold it for seconds or a few minutes.
+var lockFailures = []string{"Lock file is already taken", "Lock could not be acquired"}
+
+// lockRetries and lockRetryWait give the other program about ten minutes to finish. The wait is a
+// variable so the tests do not sleep.
+const lockRetries = 20
+
+var lockRetryWait = 30 * time.Second
+
 // aptEnv runs apt in a fixed English locale and without interactive prompts: Runner has no
 // environment variables, so the commands go through `env`.
 var aptEnv = []string{"LC_ALL=C", "DEBIAN_FRONTEND=noninteractive"}
@@ -74,6 +84,13 @@ func (e Executor) Execute(action Action) Result {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	out, err := e.runner.Run(ctx, name, args...)
+	for retry := 0; retry < lockRetries && aptBusy(action.Kind, out, err) && ctx.Err() == nil; retry++ {
+		time.Sleep(lockRetryWait)
+		out, err = e.runner.Run(ctx, name, args...)
+	}
+	if aptBusy(action.Kind, out, err) {
+		err = fmt.Errorf("apt is in use by another program, still busy after %d attempts: %w", lockRetries+1, err)
+	}
 	if len(out) > maxOutput {
 		out = out[:maxOutput]
 	}
@@ -175,6 +192,10 @@ func (p phase) failedWithTail(output, tail, what string) Result {
 		reason += ":\n" + last
 	}
 	return Result{Status: "failed", ExitCode: p.code, Output: capTail(output), Error: reason}
+}
+
+func aptBusy(kind string, out []byte, err error) bool {
+	return kind == "apply_security_updates" && err != nil && containsAny(string(out), lockFailures)
 }
 
 func containsAny(text string, phrases []string) bool {
