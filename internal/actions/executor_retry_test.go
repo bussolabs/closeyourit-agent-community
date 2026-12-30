@@ -220,12 +220,12 @@ func TestAllUpdatesCapKeepsTheEndOfTheOutput(t *testing.T) {
 	}
 }
 
-// The other actions keep their behaviour: no retry, the reason stays the error of the command.
+// A failed upgrade is not retried, and the reason stays the error of the command.
 func TestSecurityUpdatesFailureIsUnchanged(t *testing.T) {
-	r := &scriptedRunner{replies: []reply{{out: fetchFailure, err: exitError(100)}}}
+	r := &scriptedRunner{replies: []reply{{out: "Hit:1"}, {out: fetchFailure, err: exitError(100)}}}
 	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
 
-	if result.Status != "failed" || result.ExitCode != 100 || result.Error != "exit status 100" || len(r.calls) != 1 || r.calls[0].name != "unattended-upgrade" {
+	if result.Status != "failed" || result.ExitCode != 100 || result.Error != "exit status 100" || len(r.calls) != 2 || r.calls[1].name != "unattended-upgrade" {
 		t.Fatalf("result=%+v calls=%+v", result, r.calls)
 	}
 }
@@ -243,10 +243,59 @@ func withoutLockWait(t *testing.T) {
 func TestSecurityUpdatesRetryWhileAptIsBusy(t *testing.T) {
 	withoutLockWait(t)
 	r := &scriptedRunner{replies: []reply{
+		{out: "Hit:1"},
 		{out: lockTaken, err: exitError(1)},
 		{out: "Lock could not be acquired (another package manager running?)\n", err: exitError(1)},
 		{out: "All upgrades installed"},
 	}}
+	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
+
+	if result.Status != "succeeded" || result.Output != "All upgrades installed" || len(r.calls) != 4 {
+		t.Fatalf("result=%+v calls=%d", result, len(r.calls))
+	}
+}
+
+func TestSecurityUpdatesSayAptWasBusyWhenItNeverFrees(t *testing.T) {
+	withoutLockWait(t)
+	r := &scriptedRunner{replies: []reply{{out: "Hit:1"}}}
+	for range lockRetries + 1 {
+		r.replies = append(r.replies, reply{out: lockTaken, err: exitError(1)})
+	}
+	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
+
+	if result.Status != "failed" || result.ExitCode != 1 || !strings.Contains(result.Error, "apt is in use by another program") || len(r.calls) != lockRetries+2 {
+		t.Fatalf("result=%+v calls=%d", result, len(r.calls))
+	}
+}
+
+func TestSecurityUpdatesDoNotRetryOtherFailures(t *testing.T) {
+	withoutLockWait(t)
+	r := &scriptedRunner{replies: []reply{{out: "Hit:1"}, {out: "dpkg was interrupted", err: exitError(1)}}}
+	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
+
+	if result.Status != "failed" || result.Error != "exit status 1" || len(r.calls) != 2 {
+		t.Fatalf("result=%+v calls=%d", result, len(r.calls))
+	}
+}
+
+const listsLocked = "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 812 (apt-get)\n"
+
+// With yesterday's lists unattended-upgrade finds nothing and still succeeds (CYAG-35).
+func TestSecurityUpdatesRefreshThePackageListsFirst(t *testing.T) {
+	r := &scriptedRunner{replies: []reply{{out: "Hit:1"}, {out: "All upgrades installed"}}}
+	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
+
+	if result.Status != "succeeded" || result.Output != "All upgrades installed" || len(r.calls) != 2 {
+		t.Fatalf("result=%+v calls=%+v", result, r.calls)
+	}
+	if r.calls[0].name != "env" || !reflect.DeepEqual(r.calls[0].args, []string{"LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", "update"}) || r.calls[1].name != "unattended-upgrade" {
+		t.Fatalf("calls=%+v", r.calls)
+	}
+}
+
+func TestSecurityUpdatesWaitForTheListsLock(t *testing.T) {
+	withoutLockWait(t)
+	r := &scriptedRunner{replies: []reply{{out: listsLocked, err: exitError(100)}, {out: "Hit:1"}, {out: "All upgrades installed"}}}
 	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
 
 	if result.Status != "succeeded" || result.Output != "All upgrades installed" || len(r.calls) != 3 {
@@ -254,25 +303,18 @@ func TestSecurityUpdatesRetryWhileAptIsBusy(t *testing.T) {
 	}
 }
 
-func TestSecurityUpdatesSayAptWasBusyWhenItNeverFrees(t *testing.T) {
-	withoutLockWait(t)
-	r := &scriptedRunner{}
-	for range lockRetries + 1 {
-		r.replies = append(r.replies, reply{out: lockTaken, err: exitError(1)})
-	}
-	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
+func TestSecurityUpdatesInstallWithTheOldListsWhenTheRefreshFails(t *testing.T) {
+	for name, refresh := range map[string]reply{
+		"failed":     {out: "E: The repository is not signed.\n", err: exitError(100)},
+		"incomplete": {out: refreshIncomplete},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &scriptedRunner{replies: []reply{refresh, {out: "All upgrades installed"}}}
+			result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
 
-	if result.Status != "failed" || result.ExitCode != 1 || !strings.Contains(result.Error, "apt is in use by another program") || len(r.calls) != lockRetries+1 {
-		t.Fatalf("result=%+v calls=%d", result, len(r.calls))
-	}
-}
-
-func TestSecurityUpdatesDoNotRetryOtherFailures(t *testing.T) {
-	withoutLockWait(t)
-	r := &scriptedRunner{replies: []reply{{out: "dpkg was interrupted", err: exitError(1)}}}
-	result := NewExecutorWithRunner(r).Execute(Action{Kind: "apply_security_updates"})
-
-	if result.Status != "failed" || result.Error != "exit status 1" || len(r.calls) != 1 {
-		t.Fatalf("result=%+v calls=%d", result, len(r.calls))
+			if result.Status != "succeeded" || len(r.calls) != 2 || !strings.HasPrefix(result.Output, "Package lists not refreshed") || !strings.HasSuffix(result.Output, "All upgrades installed") {
+				t.Fatalf("result=%+v calls=%d", result, len(r.calls))
+			}
+		})
 	}
 }

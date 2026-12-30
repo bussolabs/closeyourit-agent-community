@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-30
+
+### Fixed
+
+- **Gli aggiornamenti di sicurezza partono dall'elenco di oggi.** Prima di installare l'agente rilegge quali aggiornamenti esistono. Se non ci riesce installa quelli già noti e lo scrive nell'esito. (CYAG-35)
+
 ## [0.15.1] - 2026-12-29
 
 ### Fixed

@@ -338,7 +338,7 @@ func TestInterruptionReportRetriedBeforeClaiming(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := &fakeClient{
-		claim:       &Action{ID: "act_new", Kind: "apply_security_updates"},
+		claim:       &Action{ID: "act_new", Kind: "apply_all_updates"},
 		completeErr: errors.New("network down"),
 	}
 	runner := &countingRunner{}
@@ -480,7 +480,7 @@ func TestPermanentlyRejectedPendingResultIsDroppedAndLogged(t *testing.T) {
 			t.Fatalf("HTTP %d: expected an error naming the dropped result, got: %s", code, logs.String())
 		}
 
-		client.claim = &Action{ID: "act_next", Kind: "apply_security_updates"}
+		client.claim = &Action{ID: "act_next", Kind: "apply_all_updates"}
 		p.Tick()
 
 		if runner.runs != 1 || len(client.completed) != 2 || client.completed[1].id != "act_next" {
@@ -576,7 +576,7 @@ func TestJustProducedResultRejectedForGoodDoesNotStayPending(t *testing.T) {
 		t.Fatalf("expected an error for the dropped result, got: %s", logs.String())
 	}
 
-	client.claim = &Action{ID: "act_2", Kind: "apply_security_updates"}
+	client.claim = &Action{ID: "act_2", Kind: "apply_all_updates"}
 	p.Tick()
 
 	if client.claims != 2 || runner.runs != 2 {

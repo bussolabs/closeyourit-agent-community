@@ -38,6 +38,9 @@ var refreshFailures = []string{"Failed to fetch", "Some index files failed to do
 // usually Ubuntu's own apt timers, which hold it for seconds or a few minutes.
 var lockFailures = []string{"Lock file is already taken", "Lock could not be acquired"}
 
+// listsLockFailures is what apt-get update prints when another program is refreshing the package lists.
+var listsLockFailures = []string{"Could not get lock"}
+
 // lockRetries and lockRetryWait give the other program about ten minutes to finish. The wait is a
 // variable so the tests do not sleep.
 const lockRetries = 20
@@ -71,8 +74,10 @@ func (e Executor) Execute(action Action) Result {
 	var name string
 	var args []string
 	var timeout time.Duration
+	var note string
 	switch action.Kind {
 	case "apply_security_updates":
+		note = e.refreshLists()
 		name, args, timeout = "unattended-upgrade", []string{"--verbose"}, 30*time.Minute
 	case "apply_all_updates":
 		return e.applyAllUpdates()
@@ -91,6 +96,7 @@ func (e Executor) Execute(action Action) Result {
 	if aptBusy(action.Kind, out, err) {
 		err = fmt.Errorf("apt is in use by another program, still busy after %d attempts: %w", lockRetries+1, err)
 	}
+	out = append([]byte(note), out...)
 	if len(out) > maxOutput {
 		out = out[:maxOutput]
 	}
@@ -98,6 +104,22 @@ func (e Executor) Execute(action Action) Result {
 		return Result{Status: "failed", ExitCode: exitCode(err), Output: string(out), Error: err.Error()}
 	}
 	return Result{Status: "succeeded", ExitCode: 0, Output: string(out)}
+}
+
+// refreshLists runs apt-get update before the security updates: unattended-upgrade only reads the
+// lists already on disk, so with yesterday's lists it finds nothing and still succeeds. A failed
+// refresh does not stop the upgrade, which can still install what the old lists know: the returned
+// note says so at the top of the output. It is empty when the lists were refreshed.
+func (e Executor) refreshLists() string {
+	p := e.run(refreshTimeout, refreshArgs)
+	for retry := 0; retry < lockRetries && p.err != nil && containsAny(p.out, listsLockFailures); retry++ {
+		time.Sleep(lockRetryWait)
+		p = e.run(refreshTimeout, refreshArgs)
+	}
+	if p.err == nil && !containsAny(p.out, refreshFailures) {
+		return ""
+	}
+	return "Package lists not refreshed, using the ones already on the server:\n" + lastLines(p.out, maxReason) + "\n---\n"
 }
 
 // applyAllUpdates upgrades ALL installed packages, not only the security origins: it is the only
